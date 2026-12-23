@@ -9,8 +9,10 @@ on:
 permissions:
   contents: read
 
-env:
-  IMAGE: ghcr.io/spyrospsarras/t3-runtime
+# Runs queue in push order, and a newer waiting run replaces an older one, so the last commit of main always publishes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -26,9 +28,23 @@ jobs:
           sudo -n "$(command -v python3)" env/tools/image.test.py ImageTests.test_t3_image_executable_runs_as_uid_1000
 
   build:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request'
     needs: [test]
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [homelab, work, runner]
+    # A pull request runs its own scripts, so its token must not be able to publish.
+    permissions:
+      contents: read
+    uses: ./.github/workflows/image.yml
+    with:
+      variant: ${{ matrix.variant }}
+      publish: false
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [test]
     strategy:
       fail-fast: false
       matrix:
@@ -36,80 +52,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    # One run per variant on main at a time, so an older run cannot move <variant>-latest after a newer one.
-    concurrency:
-      group: build-${{ matrix.variant }}-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    env:
-      VARIANT: ${{ matrix.variant }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Look for a published image of these inputs
-        id: tag
-        run: |
-          set -euo pipefail
-          # The tag hashes every input, and a published tag is never pushed again.
-          target=$IMAGE:$VARIANT-inputs-$(bash env/tools/runtime-tag.sh "$VARIANT")
-          echo "target=$target" >> "$GITHUB_OUTPUT"
-          if docker manifest inspect "$target" >/dev/null 2>err; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          elif ! grep -qiE 'manifest unknown|no such manifest' err; then
-            # An outage must not look like a missing tag.
-            cat err >&2; exit 1
-          fi
-
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
-
-      - name: Build
-        if: steps.tag.outputs.published != 'true'
-        timeout-minutes: 45
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: ${{ matrix.variant == 'runner' && 'runner/Dockerfile' || 'env/Dockerfile' }}
-          build-args: ${{ matrix.variant != 'runner' && format('T3_RUNTIME_VARIANT={0}', matrix.variant) || '' }}
-          tags: ${{ steps.tag.outputs.target }}
-          load: true
-          provenance: false
-          sbom: false
-          cache-from: type=gha,scope=t3-runtime-${{ matrix.variant }}
-          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,scope=t3-runtime-{0},mode=max,ignore-error=true', matrix.variant) || '' }}
-
-      - name: Check the image
-        if: steps.tag.outputs.published != 'true'
-        timeout-minutes: 20
-        env:
-          TARGET: ${{ steps.tag.outputs.target }}
-        run: |
-          if [ "$VARIANT" = runner ]; then bash runner/check-image.sh "$TARGET"; else bash env/tools/check-image.sh "$TARGET" "$VARIANT"; fi
-
-      - name: Log in to GHCR
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Publish once, then point latest at it
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        env:
-          TARGET: ${{ steps.tag.outputs.target }}
-          PUBLISHED: ${{ steps.tag.outputs.published }}
-        run: |
-          set -euo pipefail
-          retry() { for attempt in 1 2 3; do "$@" && return; [ "$attempt" = 3 ] || sleep $((attempt * 15)); done; return 1; }
-          [ "$PUBLISHED" = true ] || retry docker push -q "$TARGET"
-          # epaflix follows <variant>-latest. Copying the manifest keeps the digest, also when inputs return to an earlier state.
-          head=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
-          if [ "$head" = "$GITHUB_SHA" ]; then
-            retry docker buildx imagetools create --prefer-index=false -t "$IMAGE:$VARIANT-latest" "$TARGET"
-          else
-            echo "main is at $head now, so $VARIANT-latest stays where it is."
-          fi
-          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
-          echo "$VARIANT: $TARGET $(digest "$TARGET"), latest $(digest "$IMAGE:$VARIANT-latest")" | tee -a "$GITHUB_STEP_SUMMARY"
+    uses: ./.github/workflows/image.yml
+    with:
+      variant: ${{ matrix.variant }}
+      publish: true
