@@ -1,0 +1,60 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Runs of main wait in line: GitHub does not guarantee their order, and by default a new waiting run cancels the one
+# before it. Only the run of main's current head moves latest. Pull request runs do not wait.
+# shortcut: GitHub keeps at most 100 waiting runs and cancels more; if that ever hits, start this workflow by hand on main.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.run_id || 'main' }}
+  queue: max
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tests that need no image
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          bash env/tools/runtime-tag.test.sh
+          for t in image inventory vault-client keeper-client vpn; do echo "== $t"; python3 "env/tools/$t.test.py"; done
+          sudo -n "$(command -v python3)" env/tools/image.test.py ImageTests.test_t3_image_executable_runs_as_uid_1000
+
+  build:
+    if: github.event_name == 'pull_request'
+    needs: [test]
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [homelab, work, runner]
+    # A pull request runs its own scripts, so its token must not be able to publish.
+    permissions:
+      contents: read
+    uses: ./.github/workflows/image.yml
+    with:
+      variant: ${{ matrix.variant }}
+      publish: false
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [test]
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [homelab, work, runner]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image.yml
+    with:
+      variant: ${{ matrix.variant }}
+      publish: true

@@ -1,10 +1,10 @@
 FROM docker.io/library/node:26-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be
-LABEL org.opencontainers.image.source="https://github.com/SpyrosPsarras/epaflix"
+LABEL org.opencontainers.image.source="https://github.com/SpyrosPsarras/t3-runtime"
 ARG T3_RUNTIME_VARIANT
 RUN case "$T3_RUNTIME_VARIANT" in homelab|work) ;; *) exit 1 ;; esac
 ENV T3_RUNTIME_VARIANT=$T3_RUNTIME_VARIANT
 
-# Build from 2-k3s/13.t3code. Only public tool inputs enter the image.
+# Build from the repository root. Only public tool inputs enter the image.
 COPY env/tools/os-packages.txt /tmp/os-packages.txt
 # No SSH host private keys in the public image.
 RUN apt-get update && xargs -a /tmp/os-packages.txt apt-get install -y --no-install-recommends \
@@ -25,7 +25,10 @@ COPY env/tools/package.json env/tools/package-lock.json /tools/
 RUN cd /tools && npx --no-audit --yes npm@10.9.4 ci --no-fund --no-audit \
     && npm cache clean --force
 COPY env/files/cc-safety-net-install.py env/files/cc-safety-net.patch env/files/cc-safety-net-hashes.json /tmp/safety-net-build/
+# The entrypoint in epaflix runs the installed copy at every start: it verifies the artifact and puts it in the home.
 RUN /usr/bin/python3 -I -S /tmp/safety-net-build/cc-safety-net-install.py --image-build \
+    && install -m 0555 /tmp/safety-net-build/cc-safety-net-install.py /opt/cc-safety-net/install.py \
+    && install -m 0444 /tmp/safety-net-build/cc-safety-net.patch /tmp/safety-net-build/cc-safety-net-hashes.json /opt/cc-safety-net/ \
     && rm -rf /tmp/safety-net-build
 # Run the native server directly so container TERM reaches it without a CLI shim.
 RUN native="/tools/node_modules/@t3code/t3-$(node -p process.platform)-$(node -p process.arch)/t3"; \

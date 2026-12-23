@@ -38,6 +38,9 @@ case "$variant" in
     ;;
   *) exit 1 ;;
 esac
+cmp "$root/env/files/isolated-guidance.md" /opt/t3/isolated-guidance.md
+cmp "$root/env/files/cc-safety-net-install.py" /opt/cc-safety-net/install.py
+for file in cc-safety-net.patch cc-safety-net-hashes.json; do cmp "$root/env/files/$file" "/opt/cc-safety-net/$file"; done
 source "$root/versions.env"
 [[ $(gh --version | head -1) == "gh version $GH_VERSION "* ]]
 [[ $(tea --version) == *"$TEA_VERSION"* ]]
