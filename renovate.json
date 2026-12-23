@@ -1,0 +1,244 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    ":semanticCommits"
+  ],
+  "hostRules": [
+    {
+      "description": "ghcr.io answers 429 when Renovate pages through huge tag lists quickly (immich-machine-learning has over 200,000 tags, read 1,000 per request), and Renovate reports that as no-result, so immich and the linuxserver *arr images got no updates. At 1 request per second, 235 pages in a row returned no 429 on 2026-12-03, but 31 of 239 did on 2026-12-23, so cachePrivatePackages in 2-k3s/12.renovate/values.yaml keeps the last good list for failed lookups.",
+      "matchHost": "ghcr.io",
+      "maxRequestsPerSecond": 1
+    }
+  ],
+  "timezone": "Europe/Athens",
+  "schedule": [
+    "after 2am and before 6am"
+  ],
+  "prHourlyLimit": 4,
+  "prConcurrentLimit": 15,
+  "rebaseWhen": "conflicted",
+  "labels": [
+    "renovate"
+  ],
+  "commitMessagePrefix": "[renovate]",
+  "automerge": true,
+  "platformAutomerge": true,
+  "packageRules": [
+    {
+      "description": "sync-lock.sh rebuilds the lock with the image's npm 10.9.4: Renovate's own lock update left epaflix PR #2187 with a stale lock after a git dependency (superpowers) bump, which failed npm ci on every rebase.",
+      "matchFileNames": [
+        "env/tools/package.json"
+      ],
+      "constraints": {
+        "node": "26"
+      },
+      "postUpgradeTasks": {
+        "installTools": {
+          "node": {}
+        },
+        "commands": [
+          "bash env/tools/sync-lock.sh"
+        ],
+        "fileFilters": [
+          "env/tools/package-lock.json"
+        ],
+        "executionMode": "branch"
+      }
+    },
+    {
+      "description": "T3 pod CLI pins. Native npm updates the package and lock together; ArgoCD rolls merged updates.",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "env/tools/package.json"
+      ],
+      "rangeStrategy": "pin"
+    },
+    {
+      "description": "Hold @bitwarden/cli at 2026.8.0 while Vaultwarden is 1.37.3. From 2026.9.0, `bw unlock` runs a user key id backfill that POSTs to an endpoint Vaultwarden does not have (404) and the CLI crashes (tested 2026-10-02 against vaultwarden.epaflix.com: 2026.8.0 unlocks, 2026.9.0 and 2026.9.1 fail). Raise the cap after a Vaultwarden upgrade that serves the endpoint, by running `bw unlock` with the new bw against the server.",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "env/tools/package.json"
+      ],
+      "matchPackageNames": [
+        "@bitwarden/cli"
+      ],
+      "allowedVersions": "<=2026.8.0"
+    },
+    {
+      "description": "Temporary (#2507): @jangmanj/pi-mcp-ext is pinned to a fork commit that merges our two upstream skills PRs, so the npm manager must not move it. It sees the github: spec as package SpyrosPsarras/pi-mcp-ext, so this rule stops matching once the pi-mcp-ext-skill-prs custom manager switches the pin back to an npm release, and ordinary updates resume.",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "env/tools/package.json"
+      ],
+      "matchPackageNames": [
+        "SpyrosPsarras/pi-mcp-ext"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Same cap as the CI renderer in epaflix (.github/renovate.json), so agents render with the major that Argo CD deploys with. Raise both together.",
+      "matchDatasources": [
+        "github-releases"
+      ],
+      "matchPackageNames": [
+        "helm/helm"
+      ],
+      "allowedVersions": "<5"
+    },
+    {
+      "description": "Same cap as the CI renderer in epaflix (.github/renovate.json), so agents render with the major that Argo CD deploys with. Raise both together.",
+      "matchDatasources": [
+        "github-releases"
+      ],
+      "matchPackageNames": [
+        "kubernetes-sigs/kustomize"
+      ],
+      "allowedVersions": "<6"
+    },
+    {
+      "description": "t3 follows the npm nightly dist-tag. The desktop app on the laptop runs nightly and shows every server on an older version as behind. Its updates join the group below.",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "env/tools/package.json"
+      ],
+      "matchPackageNames": [
+        "t3"
+      ],
+      "followTag": "nightly"
+    },
+    {
+      "description": "Group runtime input updates (majors too), so npm CLI, Pi extension, versions.env and Node base-image changes make one release. Helm and Kustomize stay separate because epaflix keeps its CI renderer at the same versions. Runs at any time; epaflix pins each release after its smoke test, and the pod switches after 30 idle minutes.",
+      "matchFileNames": [
+        "env/tools/package.json",
+        "versions.env",
+        "env/Dockerfile",
+        "runner/Dockerfile"
+      ],
+      "matchPackageNames": [
+        "!helm/helm",
+        "!kubernetes-sigs/kustomize",
+        "!forgejo-contrib/forgejo-cli"
+      ],
+      "schedule": [
+        "at any time"
+      ],
+      "groupName": "t3code runtime inputs"
+    },
+    {
+      "description": "fj (Forgejo CLI) in the t3code runtime image. Codeberg publishes no checksums, so FJ_SHA256 in versions.env pins the archive and Renovate cannot update it. Merge by hand after replacing FJ_SHA256 with the sha256sum of the new forgejo-cli-x86_64-linux.tar.gz; a stale pin fails the build. Kept out of the runtime inputs group so the other pins still auto-merge.",
+      "matchPackageNames": [
+        "forgejo-contrib/forgejo-cli"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "Temporary (#2507): the switch from the pi-mcp-ext fork pin back to npm joins the minor runtime inputs branch and auto-merges even as a major, because the pi-mcp-ext-skill-prs verdict offers a release only after checking its source. Afterwards the custom manager sees the npm form and stays off; the npm manager handles later updates under the usual rules.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "@jangmanj/pi-mcp-ext"
+      ],
+      "matchDepTypes": [
+        "pi-mcp-ext-fork"
+      ],
+      "separateMajorMinor": false,
+      "automerge": true
+    },
+    {
+      "description": "Temporary (#2507): the pi-mcp-ext-skill-prs custom manager also matches the npm form so Renovate can confirm its own switch, but only the npm manager may update that.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "@jangmanj/pi-mcp-ext"
+      ],
+      "matchDepTypes": [
+        "pi-mcp-ext-npm"
+      ],
+      "enabled": false
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "HELM_VERSION in versions.env.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^versions\\.env$/"
+      ],
+      "matchStrings": [
+        "HELM_VERSION[=:]\\s*(?<currentValue>[^\\s#]+)\\s*#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)"
+      ],
+      "versioningTemplate": "semver"
+    },
+    {
+      "description": "KUSTOMIZE_VERSION in versions.env. Its tags are 'kustomize/vX.Y.Z'.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^versions\\.env$/"
+      ],
+      "matchStrings": [
+        "KUSTOMIZE_VERSION[=:]\\s*(?<currentValue>[^\\s#]+)\\s*#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)"
+      ],
+      "versioningTemplate": "semver",
+      "extractVersionTemplate": "^kustomize/v(?<version>.+)$"
+    },
+    {
+      "description": "Runtime image argo-cd, sops, gh, kubelogin (work only) and keepercommander (work-only Keeper sidecar) pins. gh comes from its GitHub release, not Debian apt: bookworm froze it at 2.23.0 (2023-02), which lacks commands agents use, such as gh pr update-branch --rebase. npm CLI pins live in env/tools/package.json under the native npm manager.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^versions\\.env$/"
+      ],
+      "matchStrings": [
+        "(?:ARGOCD|SOPS|GH|TEA|KUBELOGIN|KEEPERCOMMANDER)_VERSION=(?<currentValue>\\S+)\\s*#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)"
+      ],
+      "versioningTemplate": "semver",
+      "extractVersionTemplate": "^v?(?<version>.+)$"
+    },
+    {
+      "description": "Runtime image fj (Forgejo CLI) pin, released on Codeberg. Split from the pins above because it needs Codeberg as its registry.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^versions\\.env$/"
+      ],
+      "matchStrings": [
+        "FJ_VERSION=(?<currentValue>\\S+)\\s*#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)"
+      ],
+      "registryUrlTemplate": "https://codeberg.org",
+      "versioningTemplate": "semver",
+      "extractVersionTemplate": "^v?(?<version>.+)$"
+    },
+    {
+      "description": "Temporary (#2507): switch @jangmanj/pi-mcp-ext from the fork pin back to npm once upstream ships both skills PRs. The pi-mcp-ext-skill-prs datasource offers a release only after upstream-release-watch.yml checked it, and the file's other rules rebuild the lock and group the change with the runtime inputs. The pattern also matches the npm form, because Renovate re-extracts the file to confirm a replacement.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^env/tools/package\\.json$/"
+      ],
+      "matchStrings": [
+        "\"(?<depName>@jangmanj/pi-mcp-ext)\": \"(?:github:SpyrosPsarras/pi-mcp-ext#[0-9a-f]{40}|(?<currentValue>\\d+\\.\\d+\\.\\d+))\""
+      ],
+      "currentValueTemplate": "{{#if currentValue}}{{{currentValue}}}{{else}}0.2.2{{/if}}",
+      "depTypeTemplate": "{{#if currentValue}}pi-mcp-ext-npm{{else}}pi-mcp-ext-fork{{/if}}",
+      "datasourceTemplate": "custom.pi-mcp-ext-skill-prs",
+      "versioningTemplate": "npm",
+      "autoReplaceStringTemplate": "\"{{{depName}}}\": \"{{{newValue}}}\""
+    }
+  ],
+  "customDatasources": {
+    "pi-mcp-ext-skill-prs": {
+      "description": "Temporary (#2507): the verdict upstream-release-watch.yml publishes on branch bots/release-watch. It lists only the fork's 0.2.2 base until the npm latest release was built from both merged skills PRs and its own source has both features; then it adds that release, so the pin moves only to it.",
+      "defaultRegistryUrlTemplate": "https://raw.githubusercontent.com/SpyrosPsarras/epaflix/bots/release-watch/pi-mcp-ext-skill-prs.json",
+      "format": "json"
+    }
+  }
+}
