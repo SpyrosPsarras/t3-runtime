@@ -9,10 +9,11 @@ on:
 permissions:
   contents: read
 
-# Runs queue in push order, and a newer waiting run replaces an older one, so the last commit of main always publishes.
+# Runs of main wait in line and none is dropped: GitHub does not guarantee their order, and by default a new waiting run
+# cancels the one before it. Only the run of main's current head moves latest. Pull request runs do not wait.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name == 'pull_request' && github.run_id || 'main' }}
+  queue: max
 
 jobs:
   test:
