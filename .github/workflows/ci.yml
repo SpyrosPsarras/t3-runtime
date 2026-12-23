@@ -9,8 +9,9 @@ on:
 permissions:
   contents: read
 
-# Runs of main wait in line and none is dropped: GitHub does not guarantee their order, and by default a new waiting run
-# cancels the one before it. Only the run of main's current head moves latest. Pull request runs do not wait.
+# Runs of main wait in line: GitHub does not guarantee their order, and by default a new waiting run cancels the one
+# before it. Only the run of main's current head moves latest. Pull request runs do not wait.
+# shortcut: GitHub keeps at most 100 waiting runs and cancels more; if that ever hits, start this workflow by hand on main.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.run_id || 'main' }}
   queue: max
